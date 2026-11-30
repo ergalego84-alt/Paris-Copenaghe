@@ -45,12 +45,23 @@ service cloud.firestore {
       allow list: if isAdmin();
 
       // The named, verified Google account can bootstrap its own admin record once.
+      // An additional member can self-register only in the same atomic transaction
+      // that consumes exactly one of the four registration places.
       allow create: if (isBootstrapAdmin()
           && request.auth.token.email == email
           && validMemberDocument(email, 'admin'))
         || (isAdmin()
           && email != request.auth.token.email
-          && validMemberDocument(email, 'member'));
+          && validMemberDocument(email, 'member'))
+        || (signedIn()
+          && request.auth.token.email == email
+          && validMemberDocument(email, 'member')
+          && !exists(/databases/$(database)/documents/members/$(email))
+          && exists(/databases/$(database)/documents/config/registration)
+          && getAfter(/databases/$(database)/documents/config/registration).data.used
+             == get(/databases/$(database)/documents/config/registration).data.used + 1
+          && getAfter(/databases/$(database)/documents/config/registration).data.used <= 4
+          && getAfter(/databases/$(database)/documents/config/registration).data.lastEmail == email);
 
       allow update: if isAdmin()
         && email != request.auth.token.email
@@ -59,8 +70,31 @@ service cloud.firestore {
     }
 
     match /config/{documentId} {
-      allow get: if documentId == 'bootstrap' && isBootstrapAdmin();
-      allow list, create, update, delete: if false;
+      allow get: if (documentId == 'bootstrap' && isBootstrapAdmin())
+        || (documentId == 'registration' && signedIn());
+
+      // The administrator initializes the four-place counter once.
+      allow create: if documentId == 'registration'
+        && isAdmin()
+        && request.resource.data.used == 0
+        && request.resource.data.keys().hasOnly(['used']);
+
+      // A verified, not-yet-member account can consume one place only
+      // together with creation of its own member document.
+      allow update: if documentId == 'registration'
+        && signedIn()
+        && !exists(/databases/$(database)/documents/members/$(request.auth.token.email))
+        && resource.data.used is int
+        && request.resource.data.used is int
+        && request.resource.data.used == resource.data.used + 1
+        && request.resource.data.used <= 4
+        && request.resource.data.lastEmail == request.auth.token.email
+        && getAfter(/databases/$(database)/documents/members/$(request.auth.token.email)).data.email
+           == request.auth.token.email
+        && getAfter(/databases/$(database)/documents/members/$(request.auth.token.email)).data.role == 'member'
+        && getAfter(/databases/$(database)/documents/members/$(request.auth.token.email)).data.active == true;
+
+      allow list, delete: if false;
     }
 
     match /checklist/{documentId} {
