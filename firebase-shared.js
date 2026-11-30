@@ -5,7 +5,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import {
   getFirestore, collection, doc, getDoc, getDocs, onSnapshot,
-  setDoc, updateDoc, serverTimestamp
+  setDoc, updateDoc, serverTimestamp, runTransaction
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -56,21 +56,60 @@ onAuthStateChanged(auth, user => {
     if (!snapshot.exists()) {
       if (bootstrapAttemptForUid === user.uid) return;
       bootstrapAttemptForUid = user.uid;
+
+      const memberRef = doc(db, "members", email);
+      const registrationRef = doc(db, "config", "registration");
+
+      async function joinAsMember() {
+        await runTransaction(db, async transaction => {
+          const existingMember = await transaction.get(memberRef);
+          if (existingMember.exists()) return;
+
+          const registration = await transaction.get(registrationRef);
+          if (!registration.exists()) {
+            throw new Error("El administrador aún no ha activado las cuatro plazas de acceso.");
+          }
+
+          const used = Number(registration.data().used || 0);
+          if (!Number.isInteger(used) || used < 0 || used >= 4) {
+            throw new Error("Las cuatro plazas de viajeros ya están ocupadas.");
+          }
+
+          transaction.set(memberRef, {
+            email,
+            displayName: String(user.displayName || user.email || "Viajero").slice(0, 60),
+            role: "member",
+            active: true,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          });
+
+          transaction.update(registrationRef, {
+            used: used + 1,
+            lastEmail: email,
+            updatedAt: serverTimestamp()
+          });
+        });
+      }
+
       getDoc(doc(db, "config", "bootstrap")).then(bootstrap => {
         const adminEmail = String(bootstrap.data()?.adminEmail || "").trim().toLowerCase();
-        if (!bootstrap.exists() || adminEmail !== email) {
-          publish({ status: "not-invited", user, role: null, member: null, error: null });
-          return;
+        if (bootstrap.exists() && adminEmail === email) {
+          return setDoc(memberRef, {
+            email,
+            displayName: user.displayName || "Administrador",
+            role: "admin",
+            active: true,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          });
         }
-        return setDoc(doc(db, "members", email), {
-          email,
-          displayName: user.displayName || "Administrador",
-          role: "admin",
-          active: true,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp()
+        return joinAsMember();
+      }).catch(() => joinAsMember())
+        .catch(error => {
+          bootstrapAttemptForUid = null;
+          publish({ status: "error", user, role: null, member: null, error });
         });
-      }).catch(error => publish({ status: "error", user, role: null, member: null, error }));
       return;
     }
     bootstrapAttemptForUid = null;
