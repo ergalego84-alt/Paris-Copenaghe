@@ -1,8 +1,92 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Fail closed until Firebase Authentication and per-user authorization
-    // are implemented and verified for this app.
+    function signedIn() {
+      return request.auth != null
+        && request.auth.token.email_verified == true;
+    }
+
+    function bootstrapConfigPath() {
+      return /databases/$(database)/documents/config/bootstrap;
+    }
+
+    function isBootstrapAdmin() {
+      return signedIn()
+        && exists(bootstrapConfigPath())
+        && request.auth.token.email == get(bootstrapConfigPath()).data.adminEmail;
+    }
+
+    function ownMemberPath() {
+      return /databases/$(database)/documents/members/$(request.auth.token.email);
+    }
+
+    function activeMember() {
+      return signedIn()
+        && exists(ownMemberPath())
+        && get(ownMemberPath()).data.active == true
+        && get(ownMemberPath()).data.role in ['admin', 'member'];
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin()
+        || (activeMember() && get(ownMemberPath()).data.role == 'admin');
+    }
+
+    function validMemberDocument(email, role) {
+      return request.resource.data.email == email
+        && request.resource.data.role == role
+        && request.resource.data.active is bool
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() <= 60;
+    }
+
+    match /members/{email} {
+      allow get: if isAdmin() || (signedIn() && request.auth.token.email == email);
+      allow list: if isAdmin();
+
+      // The named, verified Google account can bootstrap its own admin record once.
+      allow create: if (isBootstrapAdmin()
+          && request.auth.token.email == email
+          && validMemberDocument(email, 'admin'))
+        || (isAdmin()
+          && email != request.auth.token.email
+          && validMemberDocument(email, 'member'));
+
+      allow update: if isAdmin()
+        && email != request.auth.token.email
+        && validMemberDocument(email, 'member');
+      allow delete: if isAdmin() && email != request.auth.token.email;
+    }
+
+    match /config/{documentId} {
+      allow get: if documentId == 'bootstrap' && isBootstrapAdmin();
+      allow list, create, update, delete: if false;
+    }
+
+    match /checklist/{documentId} {
+      allow read, write: if activeMember();
+    }
+    match /expenses/{documentId} {
+      allow read, write: if activeMember();
+    }
+    match /pending/{documentId} {
+      allow read, write: if activeMember();
+    }
+    match /additions/{documentId} {
+      allow read: if activeMember();
+      allow write: if isAdmin();
+    }
+    match /meta/{documentId} {
+      allow read: if activeMember();
+      allow write: if isAdmin();
+    }
+    match /norte/{documentId} {
+      allow read, write: if activeMember();
+    }
+    match /visits/{documentId} {
+      allow read, write: if activeMember();
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'paris-cph-v8';
+const CACHE_NAME = 'paris-cph-v10';
 const APP_SHELL = [
   './',
   './index.html',
@@ -9,6 +9,7 @@ const APP_SHELL = [
   './icon-192.png',
   './icon-512.png',
   './transportes-paris-copenhague.pdf',
+  './firebase-shared.js',
   './visita/',
   './visita/index.html',
   './visita/manifest.webmanifest',

@@ -1,35 +1,36 @@
-# ✈️ Viaje a París & Copenhague (3–8 diciembre 2026)
+# Viaje a París y Copenhague · diciembre de 2026
 
-PWA para organizar el viaje de cinco personas: itinerario, mapa, gastos, checklist y propuestas.
+## Publicación
 
-## Aviso importante de seguridad
+La guía y el modo visita se publican en GitHub Pages. Firebase proporciona la sincronización compartida entre la guía clásica, la guía Norte y el modo visita.
 
-La versión actual del cliente **no inicia sesión ni distingue al administrador de los demás viajeros**. Los botones de aceptar/rechazar propuestas solo cambian la interfaz; no prueban la identidad de quien los pulsa. No habilites Firestore con reglas que permitan leer/escribir a cualquiera y no guardes aquí documentos, datos de identidad ni información financiera sensible.
+## Activación segura de Firebase
 
-El código incluye una configuración de Firebase, pero eso no confirma que la base de datos ni sus reglas estén seguras. La sincronización está desactivada en esta copia local (`FIREBASE_SYNC_ENABLED = false`). Antes de activarla, revisa las reglas publicadas en Firebase Console. Si no conoces su estado, usa el archivo `firestore.rules` de este repositorio como cierre temporal: deniega toda lectura/escritura hasta que se implemente autenticación y autorización. La aplicación seguirá en modo local.
+La aplicación usa inicio de sesión con Google y el proyecto `viaje-paris-copenhague`. El archivo `firestore.rules` contiene las reglas limitadas por miembro y rol. Hasta publicar esas reglas, Firestore permanece cerrado.
 
-Documentación oficial: [Firestore Security Rules](https://firebase.google.com/docs/firestore/security/get-started) y [Firebase Authentication para web](https://firebase.google.com/docs/auth/web/start).
+En Firebase Console, completa esta configuración:
 
-## Uso en el móvil
+1. Authentication → Método de acceso: habilita Google y selecciona el correo de asistencia del proyecto.
+2. Authentication → Configuración → Dominios autorizados: añade `ergalego84-alt.github.io`.
+3. Firestore Database → Datos: crea la colección `config`, documento `bootstrap`, con el campo `adminEmail` y el correo Google del administrador en minúsculas. Este dato queda en Firebase y no en el repositorio público.
+4. Firestore Database → Reglas: publica el contenido de `firestore.rules`.
+5. Abre la web e inicia sesión con esa cuenta Google verificada. La aplicación crea su perfil de administrador al entrar por primera vez.
+6. En la guía clásica, usa “Miembros autorizados” para invitar las cuatro cuentas Google restantes (cinco viajeros en total, contando al administrador).
+7. Cada uno de los cinco viajeros debe abrir la web, entrar con la misma cuenta Google que ha sido autorizada y comprobar que el indicador muestre “Grupo sincronizado”.
 
-La web publicada está en [GitHub Pages](https://ergalego84-alt.github.io/Paris-Copenaghe/).
+Las reglas permiten que los miembros activos sincronicen checklist, gastos, propuestas, guía Norte y progreso del modo visita. Solo el administrador puede aprobar propuestas, cambiar nombres e invitar o desactivar miembros. El resto de las colecciones queda denegado.
 
-- Android (Chrome): menú ⋮ → **Instalar aplicación** o **Añadir a la pantalla principal**.
-- iPhone (Safari): **Compartir** → **Añadir a pantalla de inicio**.
+## Datos y límites
 
-## Qué contiene
+La sincronización necesita conexión a Internet. Cada pantalla conserva una copia local para el uso sin conexión. La sesión de Firebase no convierte en privados los enlaces o archivos que alguien haya compartido públicamente; no guardes documentos de identidad, datos bancarios ni números de reserva en la web.
 
-- París: 3–5 de diciembre, Adrián y Elia.
-- Copenhague: 5–8 de diciembre, el grupo de cinco; la llegada de Marina, Irene y Juan Carlos el día 5 está pendiente de confirmar por la cancelación de su vuelo.
-- Mapa Leaflet/OpenStreetMap, itinerarios, gastos compartidos, checklist, propuestas, buscador de comida y exportación de imágenes del itinerario.
-- La ruta del sábado es flexible y no incluye Tivoli como actividad fija de llegada.
+La previsión meteorológica se consulta en tiempo real al abrir la guía; es normal que solo cubra los días próximos al viaje.
 
-## Pendientes técnicos antes de compartir datos
 
-1. Añadir Firebase Authentication e identificar a los cinco viajeros.
-2. Cambiar los documentos globales tipo lista por registros individuales para que las reglas puedan permitir propuestas a viajeros y reservar aprobación/rechazo al administrador.
-3. Publicar y probar reglas de Firestore que permitan solo esos usuarios y validen el tipo y tamaño de los datos.
-4. Probar sincronización concurrente y restauración de copias de seguridad.
-5. Revisar el estado real del proyecto Firebase; este repositorio no contiene las reglas publicadas.
+## Importante para esta versión corregida
 
-No basta con proteger botones en la interfaz: las restricciones deben imponerse en las reglas del servidor.
+- La carpeta raíz del ZIP es la versión publicable. Incluye `index.html`, `firebase-shared.js`, `firestore.rules`, `sw.js` y la carpeta `visita/`. No publiques la antigua carpeta interior por separado.
+- La sincronización está activada en el código, pero no puede quedar operativa hasta completar la configuración de Firebase indicada arriba y autorizar las cinco cuentas Google. No se ha podido comprobar desde este entorno el estado real de Authentication, las reglas publicadas ni los datos existentes en Firebase.
+- Los estados de checklist, gastos, propuestas y nombres todavía usan algunos documentos compartidos completos. Si dos personas modifican el mismo bloque casi a la vez, puede prevalecer la última escritura. La solución completa requiere migrar a documentos por elemento/operaciones atómicas; no se ha hecho una migración automática para evitar perder datos existentes.
+- Los vuelos de Marina, Irene y Juan Carlos están señalados como opción provisional pendiente de confirmación. No se han inventado ni seleccionado alternativas.
+- En Copenhague no se recomienda ningún City Pass ni tarjeta de transporte: el plan es comprar billetes individuales de ida y vuelta para cada viajero entre el aeropuerto y København H.

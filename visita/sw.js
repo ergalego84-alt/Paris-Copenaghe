@@ -1,4 +1,4 @@
-const CACHE = 'paris-enruta-v1';
+const CACHE = 'paris-enruta-v3';
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(['./','./index.html','./manifest.webmanifest','./icon.svg','../transportes-paris-copenhague.pdf']))));
 self.addEventListener('activate', event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('paris-enruta-') && key !== CACHE).map(key => caches.delete(key))))));
 self.addEventListener('fetch', event => {

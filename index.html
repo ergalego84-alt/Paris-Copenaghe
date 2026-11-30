@@ -266,6 +266,15 @@ table.balances th{color:var(--muted);font-weight:800;font-size:11px;text-transfo
   padding:12px 16px;border-radius:12px;opacity:0;pointer-events:none;transition:.25s;z-index:100;font-size:13px;box-shadow:var(--shadow);max-width:88vw;text-align:center}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 
+@media(max-width:699px){
+  .weather-grid{grid-template-columns:minmax(0,1fr)}
+  .weather-city{min-width:0;padding:13px}
+  .fday{gap:4px;padding:8px 7px;font-size:10px}
+  .fday b{min-width:48px}
+  .fday span:nth-child(2){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .fday .temps,.fday .rain{font-size:10px}
+}
+
 @media(min-width:700px){
   body{padding-bottom:0}.hero-content{padding-left:28px;padding-right:28px}
   main{padding-left:24px;padding-right:24px}.quick-grid{grid-template-columns:repeat(3,1fr)}
@@ -326,14 +335,20 @@ table.balances th{color:var(--muted);font-weight:800;font-size:11px;text-transfo
   </div>
 
   <div id="localModeCard" class="card hidden">
-    <div class="card-title"><span class="card-icon">🔒</span><div><h3>Sincronización pausada por seguridad</h3><div class="muted">Ahora mismo cada móvil ve solo sus propios datos</div></div></div>
-    <p>Para sincronizar datos se necesita configurar Firebase y autenticar a los viajeros. La app actual todavía no lo hace; consulta el apartado de seguridad del <code>README.md</code> antes de activar Firestore.</p>
+    <div class="card-title"><span class="card-icon">☁️</span><div><h3>Sincronización del grupo</h3><div class="muted" id="authMessage">Inicia sesión para compartir los cambios entre dispositivos.</div></div></div>
+    <p id="authIdentity" class="muted">El acceso está limitado a las cuentas invitadas por el administrador.</p>
+    <div class="tools-row"><button type="button" class="action" id="groupSignIn">Entrar con Google</button><button type="button" class="quiet-btn hidden" id="groupSignOut">Cerrar sesión</button></div>
+  </div>
+
+  <div id="adminMembersPanel" class="card hidden">
+    <h3>Miembros autorizados</h3><p class="muted">Invita una cuenta Google. La persona podrá sincronizar al iniciar sesión con ese correo.</p>
+    <form id="memberInviteForm" class="form-grid"><label>Nombre<input name="displayName" type="text" maxlength="60" placeholder="Nombre del viajero"></label><label>Correo de Google<input name="email" type="email" maxlength="180" required placeholder="persona@gmail.com"></label><div><button class="action">Invitar al grupo</button></div></form>
+    <div id="memberList" class="checklist" style="margin-top:12px"></div>
   </div>
 
   <div class="card">
-    <div class="card-title"><span class="card-icon">👥</span><div><h3>Viaje colaborativo</h3><div class="muted" id="collabSubtitle">Cada móvil tendrá su propia sesión</div></div></div>
-    <p>La interfaz permite proponer cambios y mostrar una cola de revisión, pero esta versión <strong>no autentica a los viajeros ni protege la aprobación con permisos de servidor</strong>. Los botones de aprobar/rechazar no son un control real de administrador.</p>
-    <div class="notice danger">No uses la sincronización con datos reales hasta añadir Firebase Authentication y reglas que limiten el acceso a los cinco viajeros y la aprobación a la persona administradora.</div>
+    <div class="card-title"><span class="card-icon">👥</span><div><h3>Viaje colaborativo</h3><div class="muted" id="collabSubtitle">Inicia sesión con una cuenta autorizada para ver los cambios del grupo.</div></div></div>
+    <p>Los cambios se comparten en tiempo real entre las cuentas invitadas. Solo el administrador puede aprobar lugares y gestionar las invitaciones.</p>
   </div>
 </section>
 
@@ -651,37 +666,8 @@ table.balances th{color:var(--muted);font-weight:800;font-size:11px;text-transfo
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 
-<!-- Firebase client configuration. Never enable public read/write rules.
-     This client currently has no Authentication or admin authorization; do not
-     use Firestore with trip data until identity-based access rules are deployed. -->
-<script>
-const firebaseConfig = {
-  apiKey: "AIzaSyAZ59UucO09oBIP3pJEHDj94jWKGCH-Pso",
-  authDomain: "viaje-paris-copenhague.firebaseapp.com",
-  projectId: "viaje-paris-copenhague",
-  storageBucket: "viaje-paris-copenhague.firebasestorage.app",
-  messagingSenderId: "294192926375",
-  appId: "1:294192926375:web:2db8c77110f1a4659d1582",
-  measurementId: "G-8WVDMQ3DGG"
-};
-const FIREBASE_CONFIGURED = firebaseConfig.apiKey !== "TU_API_KEY";
-// Fail closed: this client has no sign-in flow or server-enforced admin roles yet.
-const FIREBASE_SYNC_ENABLED = false;
-</script>
-<script type="module">
-if (FIREBASE_CONFIGURED && FIREBASE_SYNC_ENABLED) {
-  import("https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js").then(async ({initializeApp})=>{
-    const fs = await import("https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js");
-    const app = initializeApp(firebaseConfig);
-    window.__db = fs.getFirestore(app);
-    window.__fs = fs;
-    window.dispatchEvent(new Event("firebase-ready"));
-  }).catch(err=>{
-    console.error("Firebase no se pudo cargar:", err);
-    window.dispatchEvent(new Event("firebase-failed"));
-  });
-}
-</script>
+<script>const FIREBASE_CONFIGURED=true;const FIREBASE_SYNC_ENABLED=true;</script>
+<script type="module" src="./firebase-shared.js"></script>
 
 <script>
 /* ============ DATOS BASE ============ */
@@ -1578,6 +1564,7 @@ function removePending(i){
   renderPending();
 }
 function approvePending(i){
+  if(window.__tripSession?.role!=="admin"){toast("Solo la persona administradora puede aprobar propuestas");return;}
   const p=pending[i]; if(!p)return;
   pending.splice(i,1);
   localStorage.setItem("travel_pending",JSON.stringify(pending));
@@ -1594,6 +1581,7 @@ function approvePending(i){
   toast(p.date?'✅ Aceptado y añadido al día indicado':'✅ Aceptado; queda sin día asignado');
 }
 function rejectPending(i){
+  if(window.__tripSession?.role!=="admin"){toast("Solo la persona administradora puede rechazar propuestas");return;}
   removePending(i);
   toast("❌ Propuesta rechazada");
 }
@@ -1610,7 +1598,8 @@ function renderPending(){
     badge.classList.remove("hidden");
     badge.textContent=`🔔 ${pending.length} pendiente${pending.length>1?"s":""}`;
   }
-  c.innerHTML=pending.map((p,i)=>`<div class="proposal-card"><b>⭐ ${escapeHtml(p.title)}</b><p>📍 ${escapeHtml(p.loc||p.cityLabel||'')}<br>🗓️ ${p.date?dayLabel(p.date):'Sin fecha'}${p.time?` · ${escapeHtml(p.time)}`:''}${p.duration?` · ${durationLabel(p.duration)}`:''}<br><small>Propuesto por un viajero · ${escapeHtml(p.source||'')}</small></p><button type="button" class="approve" data-approve="${i}">✅ Aceptar</button><button type="button" class="reject" data-reject="${i}">❌ Rechazar</button></div>`).join("");
+  const isAdmin=window.__tripSession?.role==="admin";
+  c.innerHTML=pending.map((p,i)=>`<div class="proposal-card"><b>⭐ ${escapeHtml(p.title)}</b><p>📍 ${escapeHtml(p.loc||p.cityLabel||'')}<br>🗓️ ${p.date?dayLabel(p.date):'Sin fecha'}${p.time?` · ${escapeHtml(p.time)}`:''}${p.duration?` · ${durationLabel(p.duration)}`:''}<br><small>Propuesto por un viajero · ${escapeHtml(p.source||'')}</small></p>${isAdmin?`<button type="button" class="approve" data-approve="${i}">✅ Aceptar</button><button type="button" class="reject" data-reject="${i}">❌ Rechazar</button>`:'<small class="muted">Pendiente de revisión por la persona administradora</small>'}</div>`).join("");
 }
 
 /* ============ GASTOS ============ */
@@ -1739,6 +1728,7 @@ function renderNamesForm(){
   c.innerHTML=travelerNames.map((n,i)=>`<div><label>Persona ${i+1}</label><input type="text" data-name-idx="${i}" value="${escapeHtml(n)}"></div>`).join("");
 }
 function saveNames(){
+  if(window.__tripSession?.role!=="admin"){toast("Solo la persona administradora puede cambiar los nombres");return;}
   const inputs=[...document.querySelectorAll("[data-name-idx]")];
   travelerNames=inputs.map(i=>i.value.trim().slice(0,40)||("Persona "+(+i.dataset.nameIdx+1)));
   localStorage.setItem("travel_names",JSON.stringify(travelerNames));
@@ -1798,31 +1788,61 @@ function renderMap(){
 let dbReady=false;
 const readySyncDocs=new Set();
 let syncError=null, syncErrorKind=null;
+let cloudDocUnsubs=[];
 function updateSyncPill(){
   const pill=document.getElementById("syncPill");
   const localCard=document.getElementById("localModeCard");
   const errCard=document.getElementById("syncErrorCard");
   const errDetail=document.getElementById("syncErrorDetail");
   const sub=document.getElementById("collabSubtitle");
+  const authMessage=document.getElementById("authMessage");
+  const authIdentity=document.getElementById("authIdentity");
+  const signIn=document.getElementById("groupSignIn");
+  const signOut=document.getElementById("groupSignOut");
+  const adminPanel=document.getElementById("adminMembersPanel");
+  const cloud=window.__tripSession||{status:"loading"};
   if(errCard) errCard.classList.add("hidden");
-  if(!FIREBASE_SYNC_ENABLED){
-    if(pill){ pill.className="pill warn"; pill.textContent="🔒 Sin sincronizar (modo local)"; }
-    if(localCard) localCard.classList.remove("hidden");
-    if(sub) sub.textContent="Sincronización desactivada hasta añadir autenticación y permisos";
+  if(localCard) localCard.classList.toggle("hidden",cloud.status==="member");
+  if(signIn) signIn.classList.toggle("hidden",cloud.status==="member");
+  if(signOut) signOut.classList.toggle("hidden",cloud.status!=="member");
+  if(adminPanel) adminPanel.classList.toggle("hidden",cloud.status!=="member"||cloud.role!=="admin");
+  const namesCard=document.getElementById("namesForm")?.closest(".card");
+  if(namesCard) namesCard.classList.toggle("hidden",cloud.status==="member"&&cloud.role!=="admin");
+  if(authIdentity) authIdentity.textContent=cloud.user?.email||"El acceso está limitado a las cuentas invitadas por el administrador.";
+  if(cloud.status==="signed-out"){
+    if(pill){pill.className="pill warn";pill.textContent="🔐 Inicia sesión para sincronizar";}
+    if(authMessage)authMessage.textContent="Entra con Google para compartir los cambios entre dispositivos.";
+    if(sub)sub.textContent="Los cambios se guardan en este dispositivo hasta iniciar sesión.";
+  } else if(cloud.status==="not-invited"){
+    if(pill){pill.className="pill warn";pill.textContent="🔒 Cuenta pendiente de invitación";}
+    if(authMessage)authMessage.textContent="Esta cuenta aún no está invitada. Pide al administrador que la añada.";
+    if(sub)sub.textContent="Esta cuenta no tiene acceso al viaje.";
+  } else if(cloud.status==="disabled"){
+    if(pill){pill.className="pill warn";pill.textContent="🔒 Acceso desactivado";}
+    if(authMessage)authMessage.textContent="El administrador ha desactivado esta cuenta.";
+    if(sub)sub.textContent="Contacta con el administrador si necesitas acceso.";
+  } else if(cloud.status==="checking"||cloud.status==="loading"){
+    if(pill){pill.className="pill warn";pill.textContent="☁️ Comprobando acceso…";}
+    if(authMessage)authMessage.textContent="Comprobando la cuenta autorizada…";
+  } else if(cloud.status==="error"){
+    if(pill){pill.className="pill warn";pill.textContent="⚠️ No se pudo comprobar el acceso";}
+    if(authMessage)authMessage.textContent="Revisa la conexión e inténtalo otra vez.";
+    if(errCard)errCard.classList.remove("hidden");
+    if(errDetail)errDetail.textContent=cloud.error?.code||"Error de autenticación";
   } else if(syncError){
     if(pill){ pill.className="pill warn"; pill.textContent="⚠️ Error de sincronización"; }
-    if(localCard) localCard.classList.add("hidden");
     if(errCard) errCard.classList.remove("hidden");
     if(errDetail) errDetail.textContent="Código: "+(syncError.code||syncError.message||"desconocido");
-    if(sub) sub.textContent="Ahora mismo los cambios solo se guardan en este móvil";
+    if(sub) sub.textContent="Los cambios recientes solo están guardados en este móvil.";
   } else if(dbReady){
-    if(pill){ pill.className="pill ok"; pill.textContent="☁️ Conectado a la nube"; }
-    if(localCard) localCard.classList.add("hidden");
-    if(sub) sub.textContent="Firestore respondió a las cinco lecturas desde este dispositivo; no comprueba los otros móviles";
+    if(pill){ pill.className="pill ok"; pill.textContent="☁️ Grupo sincronizado"; }
+    if(authMessage)authMessage.textContent=`Sesión activa${cloud.member?.displayName?" · "+cloud.member.displayName:""}. Los cambios se comparten con el grupo.`;
+    if(sub) sub.textContent="Cambios compartidos en tiempo real con las cuentas autorizadas.";
   } else {
     if(pill){ pill.className="pill warn"; pill.textContent="☁️ Conectando…"; }
   }
 }
+function stopCollab(){cloudDocUnsubs.forEach(unsub=>{try{unsub()}catch{}});cloudDocUnsubs=[];readySyncDocs.clear();dbReady=false;}
 function syncFail(err,kind){
   console.error("Firebase:",err);
   const first=!syncError;
@@ -1833,15 +1853,15 @@ function syncFail(err,kind){
   if(first) toast("⚠️ Firebase no acepta los datos: no se está sincronizando");
 }
 async function syncSet(col,doc,data){
-  if(!FIREBASE_SYNC_ENABLED || !window.__db) return;
+  if(!FIREBASE_SYNC_ENABLED || !window.TripCloud || window.__tripSession?.status!=="member") return;
   try{
-    const {doc:docRef,setDoc}=window.__fs;
-    await setDoc(docRef(window.__db,col,doc),{value:data,updatedAt:Date.now()});
+    await window.TripCloud.writeDocument(col,doc,data);
     if(syncErrorKind==="write"){ syncError=null; syncErrorKind=null; updateSyncPill(); }
   }catch(err){ syncFail(err,"write"); }
 }
 function listenCollab(){
-  if(!FIREBASE_SYNC_ENABLED || !window.__db) return;
+  if(!FIREBASE_SYNC_ENABLED || !window.__db || window.__tripSession?.status!=="member") return;
+  stopCollab();
   const {doc:docRef,onSnapshot}=window.__fs;
   /* La conexión solo se confirma tras leer los cinco documentos desde el servidor. */
   const ok=(key,snap)=>{
@@ -1851,34 +1871,68 @@ function listenCollab(){
     }
   };
   const bad=err=>syncFail(err,"read");
-  onSnapshot(docRef(window.__db,"checklist","state"),snap=>{
+  cloudDocUnsubs.push(onSnapshot(docRef(window.__db,"checklist","state"),snap=>{
     ok("checklist/state",snap);
     if(snap.exists()){ checked=snap.data().value||{}; localStorage.setItem("travel_checklist",JSON.stringify(checked)); renderChecklist(); }
-  },bad);
-  onSnapshot(docRef(window.__db,"pending","list"),snap=>{
+    else syncSet("checklist","state",checked);
+  },bad));
+  cloudDocUnsubs.push(onSnapshot(docRef(window.__db,"pending","list"),snap=>{
     ok("pending/list",snap);
     if(snap.exists()){ pending=normalizePending(snap.data().value); localStorage.setItem("travel_pending",JSON.stringify(pending)); renderPending(); }
-  },bad);
-  onSnapshot(docRef(window.__db,"additions","list"),snap=>{
+    else syncSet("pending","list",pending);
+  },bad));
+  cloudDocUnsubs.push(onSnapshot(docRef(window.__db,"additions","list"),snap=>{
     ok("additions/list",snap);
     if(snap.exists()){ tripAdditions=normalizeAdditions(snap.data().value); localStorage.setItem("travel_additions",JSON.stringify(tripAdditions)); renderAddedItineraries(); renderChecklist(); renderMap(); renderDayPosters(); }
-  },bad);
-  onSnapshot(docRef(window.__db,"expenses","list"),snap=>{
+    else if(window.__tripSession?.role==="admin") syncSet("additions","list",tripAdditions);
+  },bad));
+  cloudDocUnsubs.push(onSnapshot(docRef(window.__db,"expenses","list"),snap=>{
     ok("expenses/list",snap);
     if(snap.exists()){ expenses=normalizeExpenses(snap.data().value); localStorage.setItem("travel_expenses",JSON.stringify(expenses)); renderExpenses(); }
-  },bad);
-  onSnapshot(docRef(window.__db,"meta","names"),snap=>{
+    else syncSet("expenses","list",expenses);
+  },bad));
+  cloudDocUnsubs.push(onSnapshot(docRef(window.__db,"meta","names"),snap=>{
     ok("meta/names",snap);
     const remoteNames=snap.exists()?snap.data().value:null;
     if(Array.isArray(remoteNames)&&remoteNames.length===5&&remoteNames.every(n=>typeof n==="string"&&n.trim().length<=40)){
       travelerNames=remoteNames.map(n=>n.trim()||"Viajero");
       localStorage.setItem("travel_names",JSON.stringify(travelerNames));
       fillPayerSelect(); renderParticipantChips(); renderBalances(); renderNamesForm();
-    }
-  },bad);
+    } else if(!snap.exists()&&window.__tripSession?.role==="admin") syncSet("meta","names",travelerNames);
+  },bad));
   updateSyncPill();
 }
-window.addEventListener("firebase-ready",listenCollab);
+
+async function renderGroupMembers(){
+  const list=document.getElementById("memberList");
+  if(!list||window.__tripSession?.role!=="admin")return;
+  try{
+    const members=await window.TripCloud.listMembers();
+    list.innerHTML=members.map(m=>`<div class="check-item"><span>${escapeHtml(m.displayName||m.email)}<small>${escapeHtml(m.email)} · ${m.role==="admin"?"Administrador":m.active?"Activa":"Desactivada"}</small></span>${m.role==="admin"?"":`<button type="button" class="quiet-btn" data-member-toggle="${escapeHtml(m.email)}" data-active="${m.active?"1":"0"}">${m.active?"Desactivar":"Reactivar"}</button>`}</div>`).join("")||'<p class="muted">Todavía no hay miembros invitados.</p>';
+  }catch(error){list.textContent=error.message||"No se pudo cargar la lista.";}
+}
+document.getElementById("groupSignIn")?.addEventListener("click",()=>window.TripCloud?.signIn().catch(error=>toast(window.TripCloud?.describeError(error)||error.message)));
+document.getElementById("groupSignOut")?.addEventListener("click",()=>window.TripCloud?.signOut().catch(error=>toast("No se pudo cerrar sesión: "+error.message)));
+document.getElementById("memberInviteForm")?.addEventListener("submit",async event=>{
+  event.preventDefault();const form=event.currentTarget,fields=new FormData(form);
+  try{await window.TripCloud.inviteMember(fields.get("email"),fields.get("displayName"));form.reset();await renderGroupMembers();toast("Cuenta invitada al grupo");}
+  catch(error){toast(error.message||"No se pudo invitar esa cuenta");}
+});
+document.getElementById("memberList")?.addEventListener("click",async event=>{
+  const button=event.target.closest("[data-member-toggle]");if(!button)return;
+  try{await window.TripCloud.setMemberActive(button.dataset.memberToggle,button.dataset.active!=="1");await renderGroupMembers();toast(button.dataset.active==="1"?"Acceso desactivado":"Acceso reactivado");}
+  catch(error){toast(error.message||"No se pudo actualizar el acceso");}
+});
+window.addEventListener("trip-cloud-state",event=>{
+  const next=event.detail;window.__tripSession=next;
+  if(next.status==="member"){
+    syncError=null;syncErrorKind=null;listenCollab();
+    renderPending();renderNamesForm();
+    if(next.role==="admin")renderGroupMembers();
+  }else stopCollab();
+  updateSyncPill();
+});
+if(window.TripCloud){window.__tripSession=window.TripCloud.getSession();window.TripCloud.onState(next=>window.dispatchEvent(new CustomEvent("trip-cloud-state",{detail:next})));}
 window.addEventListener("firebase-failed",()=>syncFail({code:"no-se-pudo-cargar-firebase"},"read"));
 
 /* ============ TIEMPO PARÍS + COPENHAGUE ============ */
