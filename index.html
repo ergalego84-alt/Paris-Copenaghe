@@ -1824,11 +1824,14 @@ function updateSyncPill(){
   } else if(cloud.status==="checking"||cloud.status==="loading"){
     if(pill){pill.className="pill warn";pill.textContent="☁️ Comprobando acceso…";}
     if(authMessage)authMessage.textContent="Comprobando la cuenta autorizada…";
-  } else if(cloud.status==="error"){
-    if(pill){pill.className="pill warn";pill.textContent="⚠️ No se pudo comprobar el acceso";}
-    if(authMessage)authMessage.textContent="Revisa la conexión e inténtalo otra vez.";
+  } else if(cloud.status==="redirecting"){
+    if(pill){pill.className="pill warn";pill.textContent="🔐 Conectando con Google…";}
+    if(authMessage)authMessage.textContent="Abriendo Google. Al volver a esta página se comprobará la sesión automáticamente.";
+  } else if(cloud.status==="auth-error"||cloud.status==="error"){
+    if(pill){pill.className="pill warn";pill.textContent="⚠️ No se pudo iniciar o comprobar la sesión";}
+    if(authMessage)authMessage.textContent=window.TripCloud?.describeError(cloud.error)||"No se pudo recuperar la sesión de Google. Comprueba la configuración y vuelve a intentarlo.";
     if(errCard)errCard.classList.remove("hidden");
-    if(errDetail)errDetail.textContent=cloud.error?.code||"Error de autenticación";
+    if(errDetail)errDetail.textContent=(cloud.error?.code?cloud.error.code+" · ":"")+(window.TripCloud?.describeError(cloud.error)||"Error de autenticación");
   } else if(syncError){
     if(pill){ pill.className="pill warn"; pill.textContent="⚠️ Error de sincronización"; }
     if(errCard) errCard.classList.remove("hidden");

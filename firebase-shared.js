@@ -1,11 +1,12 @@
 import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
 import {
   getAuth, GoogleAuthProvider, onAuthStateChanged,
-  signInWithPopup, signInWithRedirect, signOut
+  signInWithPopup, signInWithRedirect, getRedirectResult,
+  setPersistence, browserLocalPersistence, signOut
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import {
   getFirestore, collection, doc, getDoc, getDocs, onSnapshot,
-  setDoc, updateDoc, serverTimestamp, runTransaction
+  setDoc, updateDoc, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -28,6 +29,9 @@ let session = { status: "loading", user: null, role: null, member: null, error: 
 const stateListeners = new Set();
 let memberUnsubscribe = null;
 let bootstrapAttemptForUid = null;
+let redirectError = null;
+let authReadyResolve;
+const authReady = new Promise(resolve => { authReadyResolve = resolve; });
 
 function publish(next) {
   session = next;
@@ -37,14 +41,41 @@ function publish(next) {
   window.dispatchEvent(new CustomEvent("trip-cloud-state", { detail: session }));
 }
 
-onAuthStateChanged(auth, user => {
+function describeError(error) {
+  const code = error?.code || "";
+  if (code === "auth/operation-not-allowed") return "Activa el proveedor Google en Firebase Authentication.";
+  if (code === "auth/unauthorized-domain") return "Añade ergalego84-alt.github.io a Firebase Authentication → Configuración → Dominios autorizados.";
+  if (code === "auth/web-storage-unsupported") return "El navegador está bloqueando el almacenamiento necesario para mantener la sesión. Abre la web en Chrome y permite cookies y almacenamiento.";
+  if (code === "auth/network-request-failed") return "No se pudo conectar con Google/Firebase. Comprueba la conexión y vuelve a intentarlo.";
+  if (code === "auth/popup-blocked") return "El navegador ha bloqueado la ventana de Google. Vuelve a pulsar para usar la redirección.";
+  if (code === "auth/popup-closed-by-user") return "Se cerró la ventana de Google antes de terminar el acceso.";
+  if (code === "permission-denied") return "Firebase ha denegado el acceso. Revisa las reglas de Firestore y la cuenta autorizada.";
+  if (code === "auth/invalid-api-key") return "La clave de Firebase no es válida. Revisa la configuración del proyecto.";
+  if (code === "auth/invalid-credential") return "Google no ha devuelto credenciales válidas. Comprueba el proveedor Google en Firebase.";
+  return error?.message || code || "Error de conexión con Firebase.";
+}
+
+function onState(listener) {
+  stateListeners.add(listener);
+  listener(session);
+  return () => stateListeners.delete(listener);
+}
+
+function startMemberCheck(user) {
   if (memberUnsubscribe) memberUnsubscribe();
   memberUnsubscribe = null;
+
   if (!user) {
     bootstrapAttemptForUid = null;
-    publish({ status: "signed-out", user: null, role: null, member: null, error: null });
+    if (redirectError) {
+      publish({ status: "auth-error", user: null, role: null, member: null, error: redirectError });
+    } else {
+      publish({ status: "signed-out", user: null, role: null, member: null, error: null });
+    }
     return;
   }
+
+  redirectError = null;
   if (!user.email || !user.emailVerified) {
     publish({ status: "unverified", user, role: null, member: null, error: null });
     return;
@@ -56,60 +87,21 @@ onAuthStateChanged(auth, user => {
     if (!snapshot.exists()) {
       if (bootstrapAttemptForUid === user.uid) return;
       bootstrapAttemptForUid = user.uid;
-
-      const memberRef = doc(db, "members", email);
-      const registrationRef = doc(db, "config", "registration");
-
-      async function joinAsMember() {
-        await runTransaction(db, async transaction => {
-          const existingMember = await transaction.get(memberRef);
-          if (existingMember.exists()) return;
-
-          const registration = await transaction.get(registrationRef);
-          if (!registration.exists()) {
-            throw new Error("El administrador aún no ha activado las cuatro plazas de acceso.");
-          }
-
-          const used = Number(registration.data().used || 0);
-          if (!Number.isInteger(used) || used < 0 || used >= 4) {
-            throw new Error("Las cuatro plazas de viajeros ya están ocupadas.");
-          }
-
-          transaction.set(memberRef, {
-            email,
-            displayName: String(user.displayName || user.email || "Viajero").slice(0, 60),
-            role: "member",
-            active: true,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp()
-          });
-
-          transaction.update(registrationRef, {
-            used: used + 1,
-            lastEmail: email,
-            updatedAt: serverTimestamp()
-          });
-        });
-      }
-
       getDoc(doc(db, "config", "bootstrap")).then(bootstrap => {
         const adminEmail = String(bootstrap.data()?.adminEmail || "").trim().toLowerCase();
-        if (bootstrap.exists() && adminEmail === email) {
-          return setDoc(memberRef, {
-            email,
-            displayName: user.displayName || "Administrador",
-            role: "admin",
-            active: true,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp()
-          });
+        if (!bootstrap.exists() || adminEmail !== email) {
+          publish({ status: "not-invited", user, role: null, member: null, error: null });
+          return;
         }
-        return joinAsMember();
-      }).catch(() => joinAsMember())
-        .catch(error => {
-          bootstrapAttemptForUid = null;
-          publish({ status: "error", user, role: null, member: null, error });
+        return setDoc(doc(db, "members", email), {
+          email,
+          displayName: user.displayName || "Administrador",
+          role: "admin",
+          active: true,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
         });
+      }).catch(error => publish({ status: "error", user, role: null, member: null, error }));
       return;
     }
     bootstrapAttemptForUid = null;
@@ -120,10 +112,47 @@ onAuthStateChanged(auth, user => {
     }
     publish({ status: "member", user, role: member.role, member, error: null });
   }, error => publish({ status: "error", user, role: null, member: null, error }));
-});
+}
+
+/*
+ * Firebase redirect completion must be processed on the return page.
+ * Do this before subscribing to auth state so the UI does not settle on
+ * signed-out while the redirect result is still being restored.
+ */
+async function initializeAuth() {
+  try {
+    await setPersistence(auth, browserLocalPersistence);
+    const result = await getRedirectResult(auth);
+    if (result?.user) {
+      console.info("TripCloud: Google redirect completed", result.user.email || "");
+    }
+  } catch (error) {
+    redirectError = error;
+    console.error("TripCloud: no se pudo recuperar el acceso de Google", error);
+  } finally {
+    onAuthStateChanged(auth, user => {
+      startMemberCheck(user);
+    }, error => {
+      redirectError = error;
+      publish({ status: "auth-error", user: auth.currentUser || null, role: null, member: null, error });
+    });
+    authReadyResolve();
+  }
+}
+
+function isMobileBrowser() {
+  const ua = navigator.userAgent || "";
+  const mobileOS = /Android|iPhone|iPad|iPod/i.test(ua);
+  const standalone = window.matchMedia?.("(display-mode: standalone)").matches
+    || window.navigator.standalone === true;
+  return mobileOS || (standalone && /Mobile/i.test(ua));
+}
 
 async function signIn() {
-  if (matchMedia("(max-width: 700px)").matches) {
+  await authReady;
+  redirectError = null;
+  if (isMobileBrowser()) {
+    publish({ status: "redirecting", user: null, role: null, member: null, error: null });
     await signInWithRedirect(auth, provider);
     return;
   }
@@ -131,24 +160,12 @@ async function signIn() {
     await signInWithPopup(auth, provider);
   } catch (error) {
     if (error?.code === "auth/popup-blocked" || error?.code === "auth/cancelled-popup-request") {
+      publish({ status: "redirecting", user: null, role: null, member: null, error: null });
       await signInWithRedirect(auth, provider);
       return;
     }
     throw error;
   }
-}
-
-function describeError(error) {
-  if (error?.code === "auth/operation-not-allowed") return "Activa el proveedor Google en Firebase Authentication.";
-  if (error?.code === "auth/unauthorized-domain") return "Añade este dominio a Firebase Authentication → Dominios autorizados.";
-  if (error?.code === "permission-denied") return "Firebase ha denegado el acceso. Revisa las reglas y que esta cuenta esté autorizada.";
-  return error?.message || error?.code || "Error de conexión con Firebase.";
-}
-
-function onState(listener) {
-  stateListeners.add(listener);
-  listener(session);
-  return () => stateListeners.delete(listener);
 }
 
 function listenDocument(collectionName, documentId, onValue, onError = console.error) {
@@ -203,8 +220,7 @@ async function setMemberActive(emailInput, active) {
 }
 
 window.TripCloud = {
-  auth, db, onState, signIn,
-  describeError,
+  auth, db, onState, signIn, describeError,
   signOut: () => signOut(auth),
   listenDocument, writeDocument, inviteMember, listMembers, setMemberActive,
   getSession: () => session
@@ -212,3 +228,4 @@ window.TripCloud = {
 window.__db = db;
 window.__fs = { collection, doc, getDoc, getDocs, onSnapshot, setDoc, updateDoc, serverTimestamp };
 window.dispatchEvent(new Event("firebase-ready"));
+initializeAuth();

@@ -30,3 +30,14 @@ Algunos estados compartidos (por ejemplo, gastos, checklist y propuestas) se esc
 ## Seguridad y datos
 
 Las claves de configuración web de Firebase se incluyen en el cliente, como es habitual en Firebase; la seguridad depende de Authentication y de las reglas de Firestore. No se han consultado ni modificado los datos alojados en Firebase. Tampoco se han revisado permisos de las carpetas enlazadas de Drive ni el historial público del repositorio.
+
+
+## Corrección adicional de acceso Google · 02-12-2026
+
+- Se añadió la recuperación del resultado OAuth de redirección mediante `getRedirectResult(auth)` antes de escuchar los cambios de sesión.
+- Se configuró persistencia local del navegador con `browserLocalPersistence`.
+- Se reforzó la selección del flujo móvil/escritorio y el fallback a redirección cuando el popup está bloqueado.
+- Se incorporaron mensajes visibles para errores OAuth, dominios no autorizados, almacenamiento bloqueado y errores de permisos.
+- Se actualizó el Service Worker a `paris-cph-v11` para invalidar la caché anterior.
+- No se modificaron reglas de Firestore, documentos remotos ni datos locales del viaje.
+- Pendiente de validación real en Android tras publicar el paquete.

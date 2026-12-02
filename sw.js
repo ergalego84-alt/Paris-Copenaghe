@@ -1,4 +1,4 @@
-const CACHE_NAME = 'paris-cph-v10';
+const CACHE_NAME = 'paris-cph-v11';
 const APP_SHELL = [
   './',
   './index.html',
